@@ -1,6 +1,7 @@
 import streamlit as st
 import numpy as np
 import tensorflow as tf
+from pathlib import Path
 from tensorflow.keras.datasets import imdb
 from tensorflow.keras.preprocessing.sequence import pad_sequences
 import pandas as pd
@@ -59,6 +60,9 @@ st.set_page_config(
 # CONSTANTS
 # --------------------------------------------------
 MAX_SEQUENCE_LENGTH = 256
+EMBEDDING_DIM = 16
+RNN_UNITS = 32
+APP_DIR = Path(__file__).resolve().parent
 
 # --------------------------------------------------
 # LOAD WORD INDEX
@@ -76,14 +80,59 @@ reverse_word_index[1] = "<START>"
 reverse_word_index[2] = "<UNK>"
 reverse_word_index[3] = "<UNUSED>"
 
+VOCAB_SIZE = len(word_index) + 1
+
 # --------------------------------------------------
 # LOAD MODELS
 # --------------------------------------------------
+def _build_simple_rnn():
+    return tf.keras.Sequential(
+        [
+            tf.keras.layers.Embedding(VOCAB_SIZE, EMBEDDING_DIM),
+            tf.keras.layers.SimpleRNN(RNN_UNITS),
+            tf.keras.layers.Dense(1, activation="sigmoid"),
+        ]
+    )
+
+
+def _build_lstm():
+    return tf.keras.Sequential(
+        [
+            tf.keras.layers.Embedding(VOCAB_SIZE, EMBEDDING_DIM),
+            tf.keras.layers.LSTM(RNN_UNITS),
+            tf.keras.layers.Dense(1, activation="sigmoid"),
+        ]
+    )
+
+
+def _build_gru():
+    return tf.keras.Sequential(
+        [
+            tf.keras.layers.Embedding(VOCAB_SIZE, EMBEDDING_DIM),
+            tf.keras.layers.GRU(RNN_UNITS),
+            tf.keras.layers.Dense(1, activation="sigmoid"),
+        ]
+    )
+
+
+def _load_sentiment_model(path, builder):
+    path = str(path)
+    try:
+        return tf.keras.models.load_model(path)
+    except (TypeError, ValueError):
+        model = builder()
+        model.build((None, MAX_SEQUENCE_LENGTH))
+        model.load_weights(path)
+        return model
+
+
 @st.cache_resource
 def load_models():
-    simple_rnn = tf.keras.models.load_model("simple_rnn_model.h5")
-    lstm = tf.keras.models.load_model("lstm_model.h5")
-    gru = tf.keras.models.load_model("gru_model.h5")
+    simple_rnn = _load_sentiment_model(
+        APP_DIR / "simple_rnn_model.h5", _build_simple_rnn
+    )
+    lstm = _load_sentiment_model(APP_DIR / "lstm_model.h5", _build_lstm)
+    gru = _load_sentiment_model(APP_DIR / "gru_model.h5", _build_gru)
 
     return simple_rnn, lstm, gru
 
@@ -288,5 +337,3 @@ if st.button("Analyze Review"):
         comparison,
         use_container_width=True
     )
-
-sequence = text_to_sequence(review)
